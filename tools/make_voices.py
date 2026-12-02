@@ -1,0 +1,81 @@
+"""Generate the jumpmaster / instructor voice lines for Parachute Drop with Piper neural TTS.
+
+Usage: python3 tools/make_announce.py /path/to/voices_dir
+Needs: pip install piper-tts, ffmpeg, and these Piper voices in voices_dir:
+  hi_IN-priyamvada-medium (female Hindi), hi_IN-pratham-medium (male Hindi), en_GB-jenny_dioco-medium (female English)
+Writes audio/voice/*.mp3 and src/announcelines.js (subtitles)
+"""
+import json, os, subprocess, sys, tempfile, concurrent.futures as cf
+
+VOICES_DIR = sys.argv[1] if len(sys.argv) > 1 else '/tmp/voices'
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+OUT = os.path.join(ROOT, 'audio', 'voice')
+os.makedirs(OUT, exist_ok=True)
+MODEL = {'hf': 'hi_IN-priyamvada-medium.onnx', 'hm': 'hi_IN-pratham-medium.onnx', 'en': 'en_GB-jenny_dioco-medium.onnx'}
+
+JOBS = {}
+SUBS = {}
+def add(key, parts, sub):
+    JOBS[key] = parts
+    SUBS[key] = sub
+
+# jumpmaster / instructor on the radio — energetic male Hindi
+add('green', [('hm', 'ग्रीन लाइट! जाओ, जाओ, जाओ!', 'shout')], '🪂 Jumpmaster: ग्रीन लाइट! जाओ, जाओ, जाओ! · Green light — GO!')
+add('push', [('hm', 'अरे सोचो मत, कूदो!', 'shout')], '🪂 Jumpmaster: अरे सोचो मत, कूदो! · Don\'t think — jump!')
+add('rings', [('hm', 'रिंग्स के बीच से निकलो! एक भी मत छोड़ना!', 'radio')], '📻 Instructor: रिंग्स के बीच से निकलो! · Fly through the rings!')
+add('pull', [('hm', 'अब पैराशूट खोलो! पुल करो!', 'radio_urgent')], '📻 Instructor: अब पैराशूट खोलो! · PULL NOW!')
+add('low', [('hm', 'बहुत नीचे हो! जल्दी खोलो, जल्दी!', 'radio_urgent')], '📻 Instructor: बहुत नीचे हो! जल्दी खोलो! · Too low — pull!')
+add('open', [('hm', 'शाबाश, पैराशूट खुल गया! अब टारगेट की तरफ़ चलो।', 'radio')], '📻 Instructor: शाबाश! अब टारगेट की तरफ़ चलो · Canopy open — steer to the target')
+add('flare', [('hm', 'अब फ़्लेयर करो! दोनों हाथ नीचे!', 'radio_urgent')], '📻 Instructor: अब फ़्लेयर करो! · FLARE NOW!')
+add('bullseye', [('hm', 'बुल्सआई! कमाल कर दिया यार!', 'happy')], '🎯 बुल्सआई! कमाल कर दिया! · BULLSEYE!')
+add('good', [('hm', 'शाबाश! बढ़िया लैंडिंग!', 'happy')], '👏 शाबाश! बढ़िया लैंडिंग! · Great landing!')
+add('hard', [('hm', 'आउच! लैंडिंग थोड़ी हार्ड थी।', 'radio')], '😬 आउच! लैंडिंग थोड़ी हार्ड थी · Ouch, hard landing')
+add('aad', [('hm', 'ए ए डी फ़ायर हो गया! अगली बार टाइम पे खोलना!', 'radio_urgent')], '⚠️ AAD fired — अगली बार टाइम पे खोलना!')
+add('wide', [('hm', 'टारगेट से काफ़ी दूर उतरे हो। अगली बार हवा का ध्यान रखना।', 'radio')], '📻 टारगेट से दूर उतरे · Watch the wind next time')
+
+# style -> (length_scale, noise_scale, noise_w, pitch, gain_db, extra filter)
+STYLE = {
+    'pa': (1.02, 0.55, 0.7, 1.0, 1, 'highpass=f=120,lowpass=f=7500'),
+    'radio': (0.95, 0.7, 0.85, 1.0, 2, 'highpass=f=350,lowpass=f=3200'),
+    'radio_urgent': (0.85, 0.8, 0.9, 1.04, 3, 'highpass=f=350,lowpass=f=3200'),
+    'upset': (0.95, 0.8, 0.9, 1.03, 3, 'highpass=f=200,lowpass=f=5000'),
+    'hurry': (0.85, 0.8, 0.9, 1.03, 3, 'highpass=f=200,lowpass=f=5000'),
+    'happy': (0.93, 0.8, 0.95, 1.06, 2, 'highpass=f=200,lowpass=f=5000'),
+    'shout': (0.82, 0.85, 0.95, 1.07, 4, 'highpass=f=180,lowpass=f=6000'),
+}
+
+def piper(voice, text, style, wav):
+    ls, ns, nw, pitch, gain, filt = STYLE[style]
+    raw = wav + '.raw.wav'
+    subprocess.run([sys.executable, '-m', 'piper', '-m', os.path.join(VOICES_DIR, MODEL[voice]), '--length-scale', str(ls),
+                    '--noise-scale', str(ns), '--noise-w-scale', str(nw), '-f', raw], input=text.encode('utf-8'), check=True,
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    sr = 22050
+    af = (f'asetrate={int(sr * pitch)},aresample=24000,atempo={1 / pitch:.4f},{filt},'
+          f'acompressor=threshold=-20dB:ratio=3:attack=5:release=80,volume={gain}dB,'
+          'silenceremove=start_periods=1:start_threshold=-45dB,areverse,silenceremove=start_periods=1:start_threshold=-45dB,areverse,'
+          'apad=pad_dur=0.38')
+    subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-i', raw, '-af', af, '-ac', '1', '-ar', '24000', wav], check=True)
+
+def render(key):
+    out = os.path.join(OUT, key + '.mp3')
+    if os.path.exists(out):
+        return key
+    with tempfile.TemporaryDirectory() as td:
+        wavs = []
+        for i, (voice, text, style) in enumerate(JOBS[key]):
+            w = os.path.join(td, f'{i}.wav'); piper(voice, text, style, w); wavs.append(w)
+        lst = os.path.join(td, 'l.txt')
+        with open(lst, 'w') as f:
+            f.write(''.join(f"file '{w}'\n" for w in wavs))
+        subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', lst, '-af', 'afade=t=in:d=0.02',
+                        '-ac', '1', '-ar', '24000', '-c:a', 'libmp3lame', '-b:a', '40k', out], check=True)
+    return key
+
+if __name__ == '__main__':
+    with cf.ThreadPoolExecutor(max_workers=4) as ex:
+        for k in ex.map(render, JOBS):
+            print('ok', k)
+    with open(os.path.join(ROOT, 'src', 'voicelines.js'), 'w', encoding='utf-8') as f:
+        f.write('// Generated by tools/make_announce.py — subtitles for audio/voice/*.mp3\n')
+        f.write('export const VOICE_SUBS = ' + json.dumps(SUBS, ensure_ascii=False, indent=1) + ';\n')

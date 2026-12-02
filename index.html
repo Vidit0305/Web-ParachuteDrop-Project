@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <title>Parachute Drop — First-Person Skydiving</title>
+  <meta name="description" content="Jump from the plane, dive through the sky rings, pull your parachute at the right moment and land on the bullseye." />
+  <meta name="theme-color" content="#2a7de1" />
+  <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@500;700;800;900&family=Share+Tech+Mono&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+  <script type="importmap">
+    { "imports": { "three": "./lib/three.module.min.js" } }
+  </script>
+</head>
+<body>
+  <canvas id="game"></canvas>
+  <div id="cloudFx"></div>
+  <div id="speedFx"></div>
+  <div id="loading"><div class="ld-logo">🪂 PARACHUTE <b>DROP</b></div><div class="ld-text">Fuelling the plane…</div></div>
+
+  <!-- ===== Menu ===== -->
+  <section id="menu" class="screen hidden">
+    <div class="topbar"><button id="btnSfx" class="icon" title="Sound">🔊</button></div>
+    <div class="brand"><h1>PARACHUTE <b>DROP</b></h1></div>
+    <div class="subtitle">🪂 Jump · dive through the rings · pull at the right moment · land on the bullseye</div>
+    <div class="duty-title">CHOOSE YOUR JUMP</div>
+    <div id="modes" class="modes"></div>
+    <button id="btnPlay" class="btn big">JUMP ▶</button>
+    <div class="menu-row">
+      <button id="btnBoard" class="btn ghost">🏆 LEADERBOARD</button>
+      <button id="btnHelp" class="btn ghost">❓ HOW TO PLAY</button>
+    </div>
+    <button id="btnDriver" class="driver">🪪 <span id="driverName">Skydiver</span> <small>✎ change</small></button>
+  </section>
+
+  <!-- ===== Help ===== -->
+  <section id="help" class="screen overlay hidden">
+    <div class="card help-card">
+      <h2>HOW TO PLAY</h2>
+      <ol>
+        <li><b>Jump</b> when the light turns green: <kbd>Space</kbd> or tap <b>JUMP</b>.</li>
+        <li><b>Free fall</b>: <kbd>A</kbd>/<kbd>D</kbd> or <kbd>←</kbd>/<kbd>→</kbd> turn, <kbd>W</kbd>/<kbd>↑</kbd> dive head-down (faster, moves you forward), <kbd>S</kbd>/<kbd>↓</kbd> flatten out (slower). On a phone use the joystick.</li>
+        <li><b>Fly through the rings</b>. Each one in a row builds a streak multiplier. Dead-centre hits score extra.</li>
+        <li><b>Pull the parachute</b> (<kbd>Space</kbd> / <b>PULL</b>) in the green zone on your altimeter, <b>550–300 m</b>. Pulling at 450–350 m scores the most. Leave it too late and the automatic device fires your reserve, with a big penalty.</li>
+        <li><b>Under the canopy</b>: <kbd>A</kbd>/<kbd>D</kbd> steer, <kbd>W</kbd> dive (faster), <kbd>S</kbd> brake. Watch the wind arrow, and fly to the bullseye.</li>
+        <li><b>Flare</b> just before touchdown (about 5–9 m): hold <kbd>S</kbd> / <b>FLARE</b> for a soft landing. Flaring too early wastes it.</li>
+      </ol>
+      <p class="keys">Drag the screen to look around · <kbd>P</kbd> pause · <kbd>C</kbd> look up at your canopy</p>
+      <button id="helpOk" class="btn big">GOT IT</button>
+    </div>
+  </section>
+
+  <!-- ===== Name ===== -->
+  <section id="nameScreen" class="screen overlay hidden">
+    <form id="nameForm" class="card name-card" autocomplete="off">
+      <div class="name-emoji">🪂</div>
+      <h2>WELCOME, SKYDIVER!</h2>
+      <p>Enter your name for the jump log and the leaderboard.</p>
+      <input id="nameInput" type="text" maxlength="16" placeholder="Your name" spellcheck="false" enterkeyhint="go" />
+      <div id="nameError" class="name-error"></div>
+      <button type="submit" class="btn big">BOARD THE PLANE</button>
+    </form>
+  </section>
+
+  <!-- ===== Leaderboard ===== -->
+  <section id="board" class="screen overlay hidden">
+    <div class="card board-card">
+      <div class="board-head">
+        <button id="boardBack" class="btn small ghost">← BACK</button>
+        <h2>🏆 LEADERBOARD</h2>
+        <span></span>
+      </div>
+      <div class="tabs">
+        <button id="tabGlobal" class="tab active">TOP SKYDIVERS</button>
+        <button id="tabMine" class="tab">MY JUMPS</button>
+      </div>
+      <div id="boardMode" class="board-mode"></div>
+      <div class="board-table">
+        <div class="board-row head"><span>#</span><span>SKYDIVER</span><span>SCORE</span><span>RINGS</span><span class="hide-sm">JUMP</span></div>
+        <div id="boardList"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== HUD ===== -->
+  <section id="hud" class="hidden">
+    <div class="hud-top">
+      <div class="pill score-pill"><small>SCORE</small><b id="score">0</b></div>
+      <div class="pill"><small>RINGS</small><b id="rings">0/0</b></div>
+      <div id="streak" class="pill streak hidden">×<b id="streakN">2</b></div>
+    </div>
+    <div id="phase" class="phase"></div>
+    <button id="btnPause" class="icon pause-btn" title="Pause (P)">⏸</button>
+    <canvas id="alti" class="alti"></canvas>
+    <canvas id="radar" class="radar"></canvas>
+    <div id="ringArrow" class="ring-arrow hidden">➤</div>
+    <div id="msg" class="msg hidden"></div>
+    <div id="sub" class="sub hidden"></div>
+    <div id="pops"></div>
+    <div id="light" class="jump-light hidden"><i></i><span id="lightText">STAND BY</span></div>
+    <div id="joy" class="joy"><div id="joyKnob" class="joy-knob"></div></div>
+    <button id="btnAction" class="action">JUMP</button>
+    <p id="helpLine" class="help-line desktop-only"></p>
+  </section>
+
+  <!-- ===== Pause ===== -->
+  <section id="pause" class="screen overlay hidden">
+    <div class="card">
+      <h2>PAUSED</h2>
+      <button id="btnResume" class="btn big">RESUME</button>
+      <button id="btnHelp2" class="btn ghost">❓ HOW TO PLAY</button>
+      <button id="btnQuit" class="btn ghost">QUIT JUMP</button>
+    </div>
+  </section>
+
+  <!-- ===== Results ===== -->
+  <section id="over" class="screen overlay hidden">
+    <div class="card over-card">
+      <h2 id="overTitle">LANDED!</h2>
+      <div id="overStars" class="stars"></div>
+      <div class="over-score"><small>SCORE</small><b id="overScore">0</b></div>
+      <div id="overRank" class="over-rank"></div>
+      <div id="overRows" class="over-rows"></div>
+      <div class="menu-row"><button id="btnAgain" class="btn big">JUMP AGAIN</button></div>
+      <div class="menu-row">
+        <button id="btnOverBoard" class="btn ghost">🏆 LEADERBOARD</button>
+        <button id="btnMenu" class="btn ghost">MENU</button>
+      </div>
+    </div>
+  </section>
+
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>

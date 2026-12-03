@@ -5,7 +5,6 @@ You jump from a plane at 2,200 m and fall in first person. Steer through rings i
 It's a browser game built with Three.js. There's no build step and nothing to install.
 
 ## How a jump works
-
 1. **In the plane.** You wait at the open door. When the jump light turns green, jump (Space or the JUMP button). If you wait too long, the jumpmaster pushes you out.
 2. **Free fall.** There are 12 rings stacked down the sky, leading towards the drop zone.
    - Every ring counts towards a streak multiplier, up to ×5.
